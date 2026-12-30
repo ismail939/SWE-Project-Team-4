@@ -1,0 +1,17 @@
+build/
+*.o
+*.out
+*.exe
+clinic_home
+clinic_booking
+
+# IDEs / Editors
+.vscode/
+.idea/
+*.user
+*.sln
+*.vcxproj*
+
+# OS files
+.DS_Store
+Thumbs.db
