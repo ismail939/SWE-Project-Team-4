@@ -38,6 +38,7 @@ int main() {
             );
             if (!choice.has_value() || *choice == 0) {
                 std::cout << "\nLogged out successfully.\n";
+                InputUtils::pauseForContinue();
                 return;
             }
         }
@@ -45,6 +46,7 @@ int main() {
     handlers.openDoctorPortal = [](const SessionUser& user) {
         std::cout << "\n[Doctor Portal] Logged in as " << user.name
                   << " (" << user.email << ").\n";
+        InputUtils::pauseForContinue();
     };
     handlers.openAdminPortal = [&doctorRepository](const SessionUser& user) {
         CsvSpecialityRepository specialityRepository("data/specialities.csv");

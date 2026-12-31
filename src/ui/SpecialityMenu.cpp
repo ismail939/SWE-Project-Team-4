@@ -1,89 +1,145 @@
 #include "ui/SpecialityMenu.h"
-#include <iostream>
-#include <limits>
+#include "utils/InputUtils.h"
+
+#include <cctype>
+#include <optional>
 #include <string>
 
-SpecialityMenu::SpecialityMenu(SpecialityService& service) : service_(service) {}
+namespace {
+
+std::optional<std::string> readTrimmedLine(
+    std::istream& in,
+    std::ostream& out,
+    const std::string& prompt
+) {
+    out << prompt << std::flush;
+    std::string line;
+    if (!std::getline(in, line)) {
+        return std::nullopt;
+    }
+    return InputUtils::trim(line);
+}
+
+bool parseIntStrict(const std::string& value, int& outVal) {
+    if (value.empty()) return false;
+    for (unsigned char ch : value) {
+        if (!std::isdigit(ch)) return false;
+    }
+    try {
+        std::size_t pos = 0;
+        int parsed = std::stoi(value, &pos);
+        if (pos != value.size()) return false;
+        outVal = parsed;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace
+
+SpecialityMenu::SpecialityMenu(
+    SpecialityService& service,
+    std::istream& in,
+    std::ostream& out
+)
+    : service_(service), in_(in), out_(out) {}
 
 void SpecialityMenu::listAll() const {
     const auto items = service_.getAllSpecialities();
-    std::cout << "\n--- Specialities ---\n";
+    out_ << "\n--- Specialities ---\n";
     if (items.empty()) {
-        std::cout << "No specialities found.\n";
+        out_ << "No specialities found.\n";
         return;
     }
     for (const auto& s : items) {
-        std::cout << s.getId() << ". " << s.getName()
-                  << " [" << (s.isActive() ? "Active" : "Inactive") << "]\n";
+        out_ << s.getId() << ". " << s.getName()
+             << " [" << (s.isActive() ? "Active" : "Inactive") << "]\n";
     }
 }
 
 void SpecialityMenu::handleAdd() {
-    std::string name, err;
-    std::cout << "Enter speciality name: ";
-    std::getline(std::cin, name);
-    if (service_.addSpeciality(name, err)) std::cout << "Added successfully.\n";
-    else std::cout << "Error: " << err << "\n";
+    auto name = readTrimmedLine(in_, out_, "Enter speciality name (or '0' to cancel): ");
+    if (!name.has_value() || *name == "0") return;
+
+    std::string err;
+    if (service_.addSpeciality(*name, err)) out_ << "Added successfully.\n";
+    else out_ << "Error: " << err << "\n";
 }
 
 void SpecialityMenu::handleRename() {
     listAll();
+    auto idStr = readTrimmedLine(in_, out_, "Enter ID to rename (or '0' to cancel): ");
+    if (!idStr.has_value() || *idStr == "0") return;
+
     int id = 0;
-    std::cout << "Enter ID to rename: ";
-    if (!(std::cin >> id)) {
-        std::cin.clear();
-        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-        std::cout << "Invalid ID.\n";
+    if (!parseIntStrict(*idStr, id) || id <= 0) {
+        out_ << "Invalid ID.\n";
         return;
     }
-    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-    std::string newName, err;
-    std::cout << "Enter new name: ";
-    std::getline(std::cin, newName);
-    if (service_.renameSpeciality(id, newName, err)) std::cout << "Renamed successfully.\n";
-    else std::cout << "Error: " << err << "\n";
+
+    auto newName = readTrimmedLine(in_, out_, "Enter new name (or '0' to cancel): ");
+    if (!newName.has_value() || *newName == "0") return;
+
+    std::string err;
+    if (service_.renameSpeciality(id, *newName, err)) out_ << "Renamed successfully.\n";
+    else out_ << "Error: " << err << "\n";
 }
 
 void SpecialityMenu::handleDeactivate() {
     listAll();
+    auto idStr = readTrimmedLine(in_, out_, "Enter ID to deactivate (or '0' to cancel): ");
+    if (!idStr.has_value() || *idStr == "0") return;
+
     int id = 0;
-    std::cout << "Enter ID to deactivate: ";
-    if (!(std::cin >> id)) {
-        std::cin.clear();
-        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-        std::cout << "Invalid ID.\n";
+    if (!parseIntStrict(*idStr, id) || id <= 0) {
+        out_ << "Invalid ID.\n";
         return;
     }
-    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
     std::string err;
-    if (service_.deactivateSpeciality(id, err)) std::cout << "Deactivated successfully.\n";
-    else std::cout << "Error: " << err << "\n";
+    if (service_.deactivateSpeciality(id, err)) out_ << "Deactivated successfully.\n";
+    else out_ << "Error: " << err << "\n";
 }
 
 void SpecialityMenu::showAdminMenu() {
     while (true) {
-        std::cout << "\n=== Admin Portal - Manage Specialities ===\n"
-                  << "1. View all specialities\n2. Add speciality\n"
-                  << "3. Rename speciality\n4. Deactivate speciality\n0. Back\nChoice: ";
+        out_ << "\n=== Admin Portal - Manage Specialities ===\n"
+             << "1. View all specialities\n"
+             << "2. Add speciality\n"
+             << "3. Rename speciality\n"
+             << "4. Deactivate speciality\n"
+             << "0. Back\n";
+
+        auto line = readTrimmedLine(in_, out_, "Choice: ");
+        if (!line.has_value()) {
+            return; // Stop cleanly on EOF
+        }
+
         int choice = -1;
-        if (!(std::cin >> choice)) {
-            std::cin.clear();
-            std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+        if (!parseIntStrict(*line, choice) || choice < 0 || choice > 4) {
+            out_ << "Invalid choice.\n";
             continue;
         }
-        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
         if (choice == 0) break;
         if (choice == 1) listAll();
         else if (choice == 2) handleAdd();
         else if (choice == 3) handleRename();
         else if (choice == 4) handleDeactivate();
-        else std::cout << "Invalid choice.\n";
+
+        if (!in_) return;
     }
 }
 
 void SpecialityMenu::showPatientBrowse() {
     const auto active = service_.getActiveSpecialities();
-    std::cout << "\n--- Available Specialities ---\n";
-    if (active.empty()) { std::cout << "No active specialities.\n"; return; }
-    for (const auto& s : active) std::cout << s.getId() << ". " << s.getName() << "\n";
+    out_ << "\n--- Available Specialities ---\n";
+    if (active.empty()) {
+        out_ << "No active specialities.\n";
+        return;
+    }
+    for (const auto& s : active) {
+        out_ << s.getId() << ". " << s.getName() << "\n";
+    }
 }

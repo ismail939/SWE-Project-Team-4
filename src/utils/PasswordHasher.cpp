@@ -1,6 +1,7 @@
 #include "utils/PasswordHasher.h"
 
 #include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
