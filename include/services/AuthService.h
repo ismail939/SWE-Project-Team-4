@@ -1,6 +1,7 @@
 #pragma once
 
 #include "repositories/IPatientRepository.h"
+#include "repositories/IDoctorRepository.h"
 #include "services/IAuthService.h"
 #include "services/RegistrationTypes.h"
 
@@ -11,8 +12,10 @@ class AuthService : public IAuthService {
 public:
     explicit AuthService(
         IPatientRepository& patientRepo,
-        PasswordPolicy policy = PasswordPolicy{}
+        PasswordPolicy policy = PasswordPolicy{},
+        IDoctorRepository* doctorRepo = nullptr
     );
+    AuthService(IPatientRepository& patientRepo, IDoctorRepository* doctorRepo);
 
     std::optional<SessionUser> authenticate(
         const std::string& identifier,
@@ -41,6 +44,7 @@ public:
 private:
     IPatientRepository& patientRepo_;
     PasswordPolicy policy_;
+    IDoctorRepository* doctorRepo_;
 };
 
 using AuthenticationService = AuthService;

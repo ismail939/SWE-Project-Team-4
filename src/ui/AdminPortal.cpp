@@ -1,0 +1,376 @@
+#include "ui/AdminPortal.h"
+#include "models/Doctor.h"
+#include "services/RegistrationValidator.h"
+#include "utils/InputUtils.h"
+#include "utils/PasswordHasher.h"
+
+#include <iomanip>
+#include <iostream>
+#include <optional>
+#include <sstream>
+
+AdminPortal::AdminPortal(IDoctorRepository& doctorRepository,
+                         const SessionUser& admin,
+                         std::istream& in,
+                         std::ostream& out)
+    : doctorRepository_(doctorRepository), admin_(admin), in_(in), out_(out) {}
+
+void AdminPortal::renderMenu() const {
+    out_ << "\n======================================\n"
+         << "         Admin Dashboard\n"
+         << "======================================\n"
+         << "Welcome, " << admin_.name << " (" << admin_.email << ")\n"
+         << "--------------------------------------\n"
+         << "1. View doctors\n"
+         << "2. Add doctor\n"
+         << "3. Edit doctor\n"
+         << "4. Deactivate doctor\n"
+         << "0. Logout\n"
+         << "--------------------------------------\n";
+}
+
+void AdminPortal::listDoctors() const {
+    const auto doctors = doctorRepository_.getAll();
+    out_ << "\n--- Doctors ---\n";
+    if (doctors.empty()) {
+        out_ << "No doctors found.\n";
+        return;
+    }
+    for (const auto& doctor : doctors) {
+        out_ << doctor.getDoctorId() << ". " << doctor.getName()
+             << " | " << doctor.getSpeciality()
+             << " | Fee: " << std::fixed << std::setprecision(2)
+             << doctor.getConsultationFee()
+             << " | " << (doctor.isActive() ? "Active" : "Deactivated") << '\n';
+    }
+}
+
+void AdminPortal::addDoctor() {
+    out_ << "\n--- Add Doctor ---\n";
+    out_ << "Enter 0 at any prompt to cancel.\n";
+
+    out_ << "Name: ";
+    std::string name;
+    if (!std::getline(in_, name)) return;
+    name = InputUtils::trim(name);
+    if (name == "0") return;
+
+    out_ << "Speciality: ";
+    std::string speciality;
+    if (!std::getline(in_, speciality)) return;
+    speciality = InputUtils::trim(speciality);
+    if (speciality == "0") return;
+
+    out_ << "Consultation fee: ";
+    std::string feeText;
+    if (!std::getline(in_, feeText)) return;
+    feeText = InputUtils::trim(feeText);
+    if (feeText == "0") return;
+
+    out_ << "Email: ";
+    std::string email;
+    if (!std::getline(in_, email)) return;
+    email = InputUtils::trim(email);
+    if (email == "0") return;
+
+    out_ << "Phone: ";
+    std::string phone;
+    if (!std::getline(in_, phone)) return;
+    phone = InputUtils::trim(phone);
+    if (phone == "0") return;
+
+    out_ << "Password: ";
+    std::string password;
+    if (!std::getline(in_, password)) return;
+    password = InputUtils::trim(password);
+    if (password == "0") return;
+
+    double fee = -1.0;
+    try {
+        std::size_t pos = 0;
+        fee = std::stod(feeText, &pos);
+        if (pos != feeText.size()) fee = -1.0;
+    } catch (...) {
+        fee = -1.0;
+    }
+
+    if (name.empty() || speciality.empty() || email.empty() ||
+        phone.empty() || password.empty() || fee < 0.0) {
+        out_ << "[INVALID] Name, speciality, email, phone, password, and consultation fee are required.\n";
+        return;
+    }
+
+    const auto nameError = RegistrationValidator::validateName(name);
+    if (nameError.has_value()) {
+        out_ << "[INVALID] Name: " << nameError->message << "\n";
+        return;
+    }
+    const auto emailError = RegistrationValidator::validateEmail(email);
+    if (emailError.has_value()) {
+        out_ << "[INVALID] Email: " << emailError->message << "\n";
+        return;
+    }
+    const auto phoneError = RegistrationValidator::validatePhone(phone);
+    if (phoneError.has_value()) {
+        out_ << "[INVALID] Phone: " << phoneError->message << "\n";
+        return;
+    }
+    PasswordPolicy passwordPolicy;
+    const auto passwordError = RegistrationValidator::validatePassword(password, passwordPolicy);
+    if (passwordError.has_value()) {
+        out_ << "[INVALID] Password: " << passwordError->message << "\n";
+        return;
+    }
+    for (const auto& existing : doctorRepository_.getAll()) {
+        if (RegistrationValidator::normalizeEmail(existing.getEmail()) ==
+            RegistrationValidator::normalizeEmail(email)) {
+            out_ << "[INVALID] Email: A doctor with this email already exists.\n";
+            return;
+        }
+        if (RegistrationValidator::normalizePhone(existing.getPhone()) ==
+            RegistrationValidator::normalizePhone(phone)) {
+            out_ << "[INVALID] Phone: A doctor with this phone already exists.\n";
+            return;
+        }
+    }
+
+    const std::string passwordHash = PasswordHasher::hashPassword(password);
+    if (passwordHash.empty()) {
+        out_ << "[ERROR] Password could not be secured.\n";
+        return;
+    }
+
+    Doctor doctor(
+        doctorRepository_.nextId(),
+        RegistrationValidator::trim(name),
+        RegistrationValidator::trim(speciality),
+        fee,
+        RegistrationValidator::normalizeEmail(email),
+        RegistrationValidator::normalizePhone(phone),
+        passwordHash,
+        true
+    );
+    if (doctorRepository_.add(doctor)) {
+        out_ << "[SUCCESS] Doctor added with ID " << doctor.getDoctorId() << ".\n";
+    } else {
+        out_ << "[ERROR] Doctor could not be saved.\n";
+    }
+}
+
+void AdminPortal::editDoctor() {
+    listDoctors();
+    out_ << "\nDoctor ID to edit (0 to cancel): ";
+    std::string idText;
+    if (!std::getline(in_, idText)) return;
+
+    int id = 0;
+    try {
+        std::size_t pos = 0;
+        id = std::stoi(InputUtils::trim(idText), &pos);
+        if (pos != InputUtils::trim(idText).size()) id = 0;
+    } catch (...) {
+        id = 0;
+    }
+    if (id == 0) return;
+
+    auto doctor = doctorRepository_.getById(id);
+    if (!doctor.has_value()) {
+        out_ << "[INVALID] Doctor ID not found.\n";
+        return;
+    }
+
+    out_ << "\nEditing doctor " << id << ". Press Enter to keep the current value.\n";
+    out_ << "Name [" << doctor->getName() << "]: ";
+    std::string name;
+    if (!std::getline(in_, name)) return;
+    name = InputUtils::trim(name);
+
+    out_ << "Speciality [" << doctor->getSpeciality() << "]: ";
+    std::string speciality;
+    if (!std::getline(in_, speciality)) return;
+    speciality = InputUtils::trim(speciality);
+
+    out_ << "Consultation fee [" << std::fixed << std::setprecision(2)
+         << doctor->getConsultationFee() << "]: ";
+    std::string feeText;
+    if (!std::getline(in_, feeText)) return;
+    feeText = InputUtils::trim(feeText);
+
+    out_ << "Email [" << doctor->getEmail() << "]: ";
+    std::string email;
+    if (!std::getline(in_, email)) return;
+    email = InputUtils::trim(email);
+
+    out_ << "Phone [" << doctor->getPhone() << "]: ";
+    std::string phone;
+    if (!std::getline(in_, phone)) return;
+    phone = InputUtils::trim(phone);
+
+    while (true) {
+        const std::string currentStatus =
+            doctor->isActive() ? "1 (Active)" : "0 (Deactivated)";
+        out_ << "Active status ["
+             << currentStatus
+             << ", Enter to keep, 1 to activate, 0 to deactivate]: ";
+        std::string status;
+        if (!std::getline(in_, status)) return;
+        status = InputUtils::trim(status);
+        if (status.empty()) {
+            break;
+        }
+        if (status == "1") {
+            doctor->activate();
+            break;
+        }
+        if (status == "0") {
+            doctor->deactivate();
+            break;
+        }
+        out_ << "[INVALID] Active status must be 1 or 0.\n";
+    }
+
+    PasswordPolicy passwordPolicy;
+    while (true) {
+        auto rawPassword = InputUtils::readPassword(
+            "New password (Enter to keep current, or '0' to cancel): ",
+            in_,
+            out_
+        );
+        if (!rawPassword.has_value()) {
+            return;
+        }
+        if (*rawPassword == "0") {
+            out_ << "[INFO] Doctor edit cancelled.\n";
+            return;
+        }
+        if (rawPassword->empty()) {
+            break;
+        }
+        if (auto passwordError =
+                RegistrationValidator::validatePassword(*rawPassword, passwordPolicy)) {
+            out_ << "[INVALID] Password: " << passwordError->message << "\n";
+            out_ << "Please enter a valid password.\n";
+            continue;
+        }
+        const std::string passwordHash = PasswordHasher::hashPassword(*rawPassword);
+        if (passwordHash.empty()) {
+            out_ << "[ERROR] Password could not be secured. Please try again.\n";
+            continue;
+        }
+        doctor->setPasswordHash(passwordHash);
+        break;
+    }
+
+    if (!name.empty()) doctor->setName(name);
+    if (!speciality.empty()) doctor->setSpeciality(speciality);
+    if (!feeText.empty()) {
+        try {
+            std::size_t pos = 0;
+            double fee = std::stod(feeText, &pos);
+            if (pos == feeText.size() && fee >= 0.0) {
+                doctor->setConsultationFee(fee);
+            } else {
+                out_ << "[INVALID] Consultation fee must be non-negative.\n";
+                return;
+            }
+        } catch (...) {
+            out_ << "[INVALID] Consultation fee must be non-negative.\n";
+            return;
+        }
+    }
+    if (!email.empty()) doctor->setEmail(RegistrationValidator::normalizeEmail(email));
+    if (!phone.empty()) doctor->setPhone(RegistrationValidator::normalizePhone(phone));
+    const auto nameError = RegistrationValidator::validateName(doctor->getName());
+    if (nameError.has_value()) {
+        out_ << "[INVALID] Name: " << nameError->message << "\n";
+        return;
+    }
+    const auto specialityError = RegistrationValidator::trim(doctor->getSpeciality());
+    if (specialityError.empty()) {
+        out_ << "[INVALID] Speciality is required.\n";
+        return;
+    }
+    const auto emailError = RegistrationValidator::validateEmail(doctor->getEmail());
+    if (emailError.has_value()) {
+        out_ << "[INVALID] Email: " << emailError->message << "\n";
+        return;
+    }
+    const auto phoneError = RegistrationValidator::validatePhone(doctor->getPhone());
+    if (phoneError.has_value()) {
+        out_ << "[INVALID] Phone: " << phoneError->message << "\n";
+        return;
+    }
+    for (const auto& existing : doctorRepository_.getAll()) {
+        if (existing.getDoctorId() == doctor->getDoctorId()) continue;
+        if (RegistrationValidator::normalizeEmail(existing.getEmail()) ==
+            RegistrationValidator::normalizeEmail(doctor->getEmail())) {
+            out_ << "[INVALID] Email: A doctor with this email already exists.\n";
+            return;
+        }
+        if (RegistrationValidator::normalizePhone(existing.getPhone()) ==
+            RegistrationValidator::normalizePhone(doctor->getPhone())) {
+            out_ << "[INVALID] Phone: A doctor with this phone already exists.\n";
+            return;
+        }
+    }
+
+    if (doctorRepository_.update(*doctor)) {
+        out_ << "[SUCCESS] Doctor information updated.\n";
+    } else {
+        out_ << "[ERROR] Doctor could not be updated.\n";
+    }
+}
+
+void AdminPortal::deactivateDoctor() {
+    listDoctors();
+    out_ << "\nDoctor ID to deactivate (0 to cancel): ";
+    std::string idText;
+    if (!std::getline(in_, idText)) return;
+
+    int id = 0;
+    try {
+        std::size_t pos = 0;
+        id = std::stoi(InputUtils::trim(idText), &pos);
+        if (pos != InputUtils::trim(idText).size()) id = 0;
+    } catch (...) {
+        id = 0;
+    }
+    if (id == 0) return;
+
+    auto doctor = doctorRepository_.getById(id);
+    if (!doctor.has_value()) {
+        out_ << "[INVALID] Doctor ID not found.\n";
+        return;
+    }
+    if (!doctor->isActive()) {
+        out_ << "[INFO] This doctor is already deactivated.\n";
+        return;
+    }
+
+    doctor->deactivate();
+    if (doctorRepository_.update(*doctor)) {
+        out_ << "[SUCCESS] Doctor deactivated. Patients can no longer book with him.\n";
+    } else {
+        out_ << "[ERROR] Doctor could not be deactivated.\n";
+    }
+}
+
+void AdminPortal::run() {
+    while (true) {
+        InputUtils::clearConsole(out_);
+        renderMenu();
+        out_ << "Select (0-4): ";
+        std::string line;
+        if (!std::getline(in_, line)) return;
+        line = InputUtils::trim(line);
+
+        if (line == "0") return;
+        if (line == "1") listDoctors();
+        else if (line == "2") addDoctor();
+        else if (line == "3") editDoctor();
+        else if (line == "4") deactivateDoctor();
+        else out_ << "[INVALID] Enter a number from 0 to 4.\n";
+
+        if (line != "0") InputUtils::pauseForContinue("\nPress Enter to continue...", in_, out_);
+    }
+}
