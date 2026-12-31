@@ -1,4 +1,5 @@
 #include "ui/HomeController.h"
+#include "ui/PatientRegistrationForm.h"
 #include "utils/InputUtils.h"
 #include <iostream>
 
@@ -7,9 +8,16 @@ HomeController::HomeController(IAuthService& authService, PortalHandlers handler
 
 void HomeController::run() {
     while (true) {
+        InputUtils::clearConsole();
         renderHomeMenu();
-        auto choice = InputUtils::readMenuChoice("Select an option (0-3): ", 0, 3);
+        auto choice = InputUtils::readMenuChoice(
+            "Select an option (0-3): ",
+            0,
+            3,
+            [this]() { renderHomeMenu(); }
+        );
         if (!choice.has_value() || *choice == 0) {
+            InputUtils::clearConsole();
             std::cout << "\nGoodbye.\n";
             return;
         }
@@ -21,7 +29,7 @@ void HomeController::run() {
         }
 
         if (!std::cin) {
-            return; 
+            return;
         }
     }
 }
@@ -54,27 +62,37 @@ void HomeController::handlePortalSelection(UserRole targetRole) {
         authService_.logout(user->userId);
         std::cout << "\nAccess denied: insufficient permissions for "
                   << toString(targetRole) << ".\n";
+        InputUtils::pauseForContinue();
         return;
     }
 
     dispatchToPortal(*user);
     authService_.logout(user->userId);
+    InputUtils::pauseForContinue();
 }
 
 std::optional<SessionUser> HomeController::runPatientEntry() {
-    while (true) {
+    const auto renderPatientMenu = []() {
         std::cout << "\n--- Patient Portal ---\n"
                   << "1. Register\n"
                   << "2. Login\n"
                   << "0. Back to Home\n";
+    };
 
-        auto choice = InputUtils::readMenuChoice("Select (0-2): ", 0, 2);
+    while (true) {
+        InputUtils::clearConsole();
+        renderPatientMenu();
+
+        auto choice = InputUtils::readMenuChoice("Select (0-2): ", 0, 2, renderPatientMenu);
         if (!choice.has_value() || *choice == 0) {
             return std::nullopt;
         }
 
         if (*choice == 1) {
             promptPatientRegistration();
+            if (!std::cin) {
+                return std::nullopt;
+            }
         } else if (*choice == 2) {
             auto user = promptLogin(UserRole::Patient);
             if (user.has_value()) {
@@ -88,6 +106,7 @@ std::optional<SessionUser> HomeController::runPatientEntry() {
 }
 
 std::optional<SessionUser> HomeController::promptLogin(UserRole expectedRole) {
+    InputUtils::clearConsole();
     std::cout << "\n--- " << toString(expectedRole) << " Login ---\n";
 
     for (int attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; ++attempt) {
@@ -95,18 +114,24 @@ std::optional<SessionUser> HomeController::promptLogin(UserRole expectedRole) {
         if (!email.has_value() || *email == "0") {
             return std::nullopt;
         }
-        auto password = InputUtils::readLine("Password: ");
+        auto password = InputUtils::readPassword("Password: ");
         if (!password.has_value()) {
             return std::nullopt;
         }
 
         if (email->empty() || password->empty()) {
+            if (InputUtils::clearConsole()) {
+                std::cout << "\n--- " << toString(expectedRole) << " Login ---\n";
+            }
             std::cout << "Email and password are required.\n";
             continue;
         }
 
         auto user = authService_.authenticate(*email, *password);
         if (!user.has_value()) {
+            if (InputUtils::clearConsole()) {
+                std::cout << "\n--- " << toString(expectedRole) << " Login ---\n";
+            }
             std::cout << "Invalid credentials. Attempts left: "
                       << (MAX_LOGIN_ATTEMPTS - attempt) << "\n";
             continue;
@@ -116,41 +141,23 @@ std::optional<SessionUser> HomeController::promptLogin(UserRole expectedRole) {
             authService_.logout(user->userId);
             std::cout << "Access denied: your account is not authorized for "
                       << toString(expectedRole) << ".\n";
+            InputUtils::pauseForContinue();
             return std::nullopt;
         }
 
+        InputUtils::clearConsole();
         std::cout << "\nWelcome, " << user->name << ".\n";
         return user;
     }
 
     std::cout << "Too many failed attempts. Returning to Home.\n";
+    InputUtils::pauseForContinue();
     return std::nullopt;
 }
 
 bool HomeController::promptPatientRegistration() {
-    std::cout << "\n--- Patient Registration ---\n";
-    auto name = InputUtils::readLine("Full name (or '0' to cancel): ");
-    if (!name.has_value() || *name == "0") return false;
-    auto phone = InputUtils::readLine("Phone: ");
-    if (!phone.has_value()) return false;
-    auto email = InputUtils::readLine("Email: ");
-    if (!email.has_value()) return false;
-    auto password = InputUtils::readLine("Password: ");
-    if (!password.has_value()) return false;
-
-    if (name->empty() || phone->empty() || email->empty() || password->empty()) {
-        std::cout << "All fields are required.\n";
-        return false;
-    }
-
-    std::string err;
-    if (!authService_.registerPatient(*name, *phone, *email, *password, err)) {
-        std::cout << "Registration failed: " << err << "\n";
-        return false;
-    }
-
-    std::cout << "Account created. Please log in to continue.\n";
-    return true;
+    PatientRegistrationForm form(authService_);
+    return form.run();
 }
 
 void HomeController::dispatchToPortal(const SessionUser& user) {

@@ -15,3 +15,6 @@ clinic_booking
 # OS files
 .DS_Store
 Thumbs.db
+
+# yaya's docs 
+docs/yaya_docs
