@@ -5,6 +5,8 @@
 #include "ui/SpecialityMenu.h"
 #include "utils/InputUtils.h"
 #include "utils/PasswordHasher.h"
+#include "services/ScheduleService.h"
+#include "ui/ScheduleMenu.h"
 
 #include <algorithm>
 #include <cctype>
@@ -68,9 +70,11 @@ AdminPortal::AdminPortal(IDoctorRepository& doctorRepository,
                          const SessionUser& admin,
                          std::istream& in,
                          std::ostream& out,
-                         ISpecialityRepository* specialityRepository)
+                         ISpecialityRepository* specialityRepository,
+                         IScheduleRepository* scheduleRepository)
     : doctorRepository_(doctorRepository), admin_(admin), in_(in), out_(out),
-      specialityRepository_(specialityRepository) {}
+      specialityRepository_(specialityRepository),
+      scheduleRepository_(scheduleRepository) {}
 
 void AdminPortal::renderMenu() const {
     out_ << "\n======================================\n"
@@ -83,6 +87,7 @@ void AdminPortal::renderMenu() const {
          << "3. Edit doctor\n"
          << "4. Deactivate doctor\n"
          << "5. Manage specialities\n"
+         << "6. Manage doctor schedules & capacity\n"
          << "0. Logout\n"
          << "--------------------------------------\n";
 }
@@ -452,11 +457,21 @@ void AdminPortal::manageSpecialities() {
     specialityMenu.showAdminMenu();
 }
 
+void AdminPortal::manageSchedules() {
+    if (scheduleRepository_ == nullptr) {
+        out_ << "[INFO] Schedule repository is not configured.\n";
+        return;
+    }
+    ScheduleService scheduleService(*scheduleRepository_, doctorRepository_);
+    ScheduleMenu scheduleMenu(scheduleService, doctorRepository_, in_, out_);
+    scheduleMenu.showAdminMenu();
+}
+
 void AdminPortal::run() {
     while (true) {
         InputUtils::clearConsole(out_);
         renderMenu();
-        out_ << "Select (0-5): ";
+        out_ << "Select (0-6): ";
         std::string line;
         if (!std::getline(in_, line)) return;
         line = InputUtils::trim(line);
@@ -467,7 +482,8 @@ void AdminPortal::run() {
         else if (line == "3") editDoctor();
         else if (line == "4") deactivateDoctor();
         else if (line == "5") manageSpecialities();
-        else out_ << "[INVALID] Enter a number from 0 to 5.\n";
+        else if (line == "6") manageSchedules();
+        else out_ << "[INVALID] Enter a number from 0 to 6.\n";
 
         if (line != "0") InputUtils::pauseForContinue("\nPress Enter to continue...", in_, out_);
     }
