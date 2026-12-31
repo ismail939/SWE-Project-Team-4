@@ -8,15 +8,17 @@ enum class RegistrationField {
     Name,
     Phone,
     Email,
-    Password
+    Password,
+    ConfirmPassword
 };
 
 inline std::string toString(RegistrationField field) {
     switch (field) {
-        case RegistrationField::Name:     return "Full Name";
-        case RegistrationField::Phone:    return "Phone Number";
-        case RegistrationField::Email:    return "Email Address";
-        case RegistrationField::Password: return "Password";
+        case RegistrationField::Name:            return "Full Name";
+        case RegistrationField::Phone:           return "Phone Number";
+        case RegistrationField::Email:           return "Email Address";
+        case RegistrationField::Password:        return "Password";
+        case RegistrationField::ConfirmPassword: return "Confirm Password";
     }
     return "Unknown Field";
 }

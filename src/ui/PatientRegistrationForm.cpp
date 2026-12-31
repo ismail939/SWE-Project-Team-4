@@ -146,10 +146,39 @@ bool PatientRegistrationForm::run() {
             continue;
         }
         password = *rawPassword;
+        completedFields.emplace_back(RegistrationField::Password, "********");
+        renderStepState(policy, completedFields, std::nullopt);
         break;
     }
 
-    // 5. Submit validated registration to AuthService
+    // 5. Confirm Password (re-enter password to verify match, never echo)
+    while (true) {
+        auto rawConfirm = InputUtils::readPassword("Confirm password (or '0' to cancel): ", in_, out_);
+        if (!rawConfirm.has_value()) {
+            return false;
+        }
+        if (*rawConfirm == "0") {
+            out_ << "Registration cancelled.\n";
+            return false;
+        }
+        if (rawConfirm->empty()) {
+            renderStepState(policy, completedFields, FieldError{
+                RegistrationField::ConfirmPassword,
+                "Please re-enter your password to confirm."
+            });
+            continue;
+        }
+        if (*rawConfirm != password) {
+            renderStepState(policy, completedFields, FieldError{
+                RegistrationField::ConfirmPassword,
+                "Passwords do not match."
+            });
+            continue;
+        }
+        break;
+    }
+
+    // 6. Submit validated registration to AuthService
     const RegistrationResult result =
         authService_.registerPatientDetailed(name, phone, email, password);
 

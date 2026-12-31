@@ -109,9 +109,10 @@ std::optional<SessionUser> HomeController::promptLogin(UserRole expectedRole) {
     InputUtils::clearConsole();
     std::cout << "\n--- " << toString(expectedRole) << " Login ---\n";
 
-    for (int attempt = 1; attempt <= MAX_LOGIN_ATTEMPTS; ++attempt) {
-        auto email = InputUtils::readLine("Email (or '0' to cancel): ");
-        if (!email.has_value() || *email == "0") {
+    int failedAttempts = 0;
+    while (failedAttempts < MAX_LOGIN_ATTEMPTS) {
+        auto identifier = InputUtils::readLine("Email or phone (or '0' to cancel): ");
+        if (!identifier.has_value() || *identifier == "0") {
             return std::nullopt;
         }
         auto password = InputUtils::readPassword("Password: ");
@@ -119,21 +120,29 @@ std::optional<SessionUser> HomeController::promptLogin(UserRole expectedRole) {
             return std::nullopt;
         }
 
-        if (email->empty() || password->empty()) {
+        const bool missingIdentifier = identifier->empty();
+        const bool missingPassword = password->empty();
+        if (missingIdentifier || missingPassword) {
             if (InputUtils::clearConsole()) {
                 std::cout << "\n--- " << toString(expectedRole) << " Login ---\n";
             }
-            std::cout << "Email and password are required.\n";
+            if (missingIdentifier) {
+                std::cout << "[INVALID] Email/Phone: Email or phone number is required.\n";
+            }
+            if (missingPassword) {
+                std::cout << "[INVALID] Password: Password is required.\n";
+            }
             continue;
         }
 
-        auto user = authService_.authenticate(*email, *password);
+        auto user = authService_.authenticate(*identifier, *password);
         if (!user.has_value()) {
+            ++failedAttempts;
             if (InputUtils::clearConsole()) {
                 std::cout << "\n--- " << toString(expectedRole) << " Login ---\n";
             }
-            std::cout << "Invalid credentials. Attempts left: "
-                      << (MAX_LOGIN_ATTEMPTS - attempt) << "\n";
+            std::cout << "Invalid credentials. Please check your email/phone and password."
+                      << " Attempts left: " << (MAX_LOGIN_ATTEMPTS - failedAttempts) << "\n";
             continue;
         }
 

@@ -180,6 +180,7 @@ void testValidRegistrationAndConfirmation() {
         "  +20 101-234-5678  \n"
         "  Sara.Hassan@Example.com  \n"
         "StrongPass1!\n"
+        "StrongPass1!\n"
     );
     std::ostringstream out;
 
@@ -213,6 +214,7 @@ void testValidRegistrationWithoutUserId() {
         "Omar Ali\n"
         "01512345678\n"
         "omar@example.com\n"
+        "SecurePass9@\n"
         "SecurePass9@\n"
     );
     std::ostringstream out;
@@ -326,6 +328,8 @@ void testPerFieldReentryRecoveryCompletesRegistration() {
         "nadia@example.com\n"   // Valid email
         "weak\n"                // Invalid password -> rejected immediately
         "MySecretPass9!\n"      // Valid password
+        "WrongConfirm9!\n"      // Mismatched confirm password -> rejected immediately
+        "MySecretPass9!\n"      // Matching confirm password
     );
     std::ostringstream out;
 
@@ -348,6 +352,8 @@ void testPerFieldReentryRecoveryCompletesRegistration() {
     const std::size_t emailErrPos = output.find("[INVALID] Email Address:");
     const std::size_t passPromptPos = output.find("Password (or '0' to cancel):");
     const std::size_t passErrPos = output.find("[INVALID] Password:");
+    const std::size_t confirmPromptPos = output.find("Confirm password (or '0' to cancel):");
+    const std::size_t confirmErrPos = output.find("[INVALID] Confirm Password: Passwords do not match.");
 
     check(nameErrPos != std::string::npos && phonePromptPos != std::string::npos &&
           nameErrPos < phonePromptPos, "Name error must appear before Phone prompt");
@@ -355,13 +361,56 @@ void testPerFieldReentryRecoveryCompletesRegistration() {
           phoneErrPos < emailPromptPos, "Phone error must appear before Email prompt");
     check(emailErrPos != std::string::npos && passPromptPos != std::string::npos &&
           emailErrPos < passPromptPos, "Email error must appear before Password prompt");
-    check(passErrPos != std::string::npos && passErrPos > passPromptPos,
-          "Password error must appear after Password prompt");
+    check(passErrPos != std::string::npos && confirmPromptPos != std::string::npos &&
+          passErrPos > passPromptPos && passErrPos < confirmPromptPos,
+          "Password error must appear after Password prompt and before Confirm Password prompt");
+    check(confirmErrPos != std::string::npos && confirmErrPos > confirmPromptPos,
+          "Confirm password mismatch must appear after Confirm Password prompt");
 
     check(contains(output, "Registration successful! Account created for Nadia Karim (ID: 1)."),
           "Confirmation printed after successful recovery");
     check(!contains(output, "weak"), "Weak password never echoed");
+    check(!contains(output, "WrongConfirm9!"), "Mismatched confirm password never echoed");
     check(!contains(output, "MySecretPass9!"), "Valid password never echoed");
+
+    ++g_testsPassed;
+}
+
+void testConfirmPasswordEmptyMismatchAndCancel() {
+    // Empty and mismatched confirm password rejected without echoing, then cancel with '0'
+    {
+        FakeAuthService auth;
+        std::istringstream in(
+            "Sara Hassan\n"
+            "01012345678\n"
+            "sara@example.com\n"
+            "StrongPass1!\n"
+            "\n"
+            "DifferentPass1!\n"
+            "0\n"
+        );
+        std::ostringstream out;
+        const bool ok = PatientRegistrationForm(auth, in, out).run();
+        const std::string output = out.str();
+
+        check(!ok, "Cancelling at confirm password returns false");
+        check(auth.registerDetailedCalls == 0, "Service must not be called when confirm password cancelled");
+        check(contains(output, "[INVALID] Confirm Password: Please re-enter your password to confirm."),
+              "Empty confirm password highlighted");
+        check(contains(output, "[INVALID] Confirm Password: Passwords do not match."),
+              "Mismatched confirm password highlighted");
+        check(!contains(output, "StrongPass1!"), "Password never echoed");
+        check(!contains(output, "DifferentPass1!"), "Confirm password never echoed");
+    }
+
+    // EOF at confirm password exits cleanly
+    {
+        FakeAuthService auth;
+        std::istringstream in("Sara Hassan\n01012345678\nsara@example.com\nStrongPass1!\n");
+        std::ostringstream out;
+        check(!PatientRegistrationForm(auth, in, out).run(), "EOF at confirm password returns false cleanly");
+        check(auth.registerDetailedCalls == 0, "Service not called on confirm password EOF");
+    }
 
     ++g_testsPassed;
 }
@@ -369,12 +418,12 @@ void testPerFieldReentryRecoveryCompletesRegistration() {
 void testDuplicateEmailRejectedAndHighlighted() {
     FakeAuthService auth;
     {
-        std::istringstream in1("Sara Hassan\n01012345678\nsara@example.com\nStrongPass1!\n");
+        std::istringstream in1("Sara Hassan\n01012345678\nsara@example.com\nStrongPass1!\nStrongPass1!\n");
         std::ostringstream out1;
         check(PatientRegistrationForm(auth, in1, out1).run(), "Initial registration should succeed");
     }
 
-    std::istringstream in2("Sara Duplicate\n01199998888\nSARA@EXAMPLE.COM\nAnotherPass2#\n");
+    std::istringstream in2("Sara Duplicate\n01199998888\nSARA@EXAMPLE.COM\nAnotherPass2#\nAnotherPass2#\n");
     std::ostringstream out2;
     const bool ok = PatientRegistrationForm(auth, in2, out2).run();
     const std::string output = out2.str();
@@ -392,13 +441,13 @@ void testDuplicateEmailRejectedAndHighlighted() {
 void testDuplicateEgyptianPhoneAcrossFormatsRejected() {
     FakeAuthService auth;
     {
-        std::istringstream in1("Sara Hassan\n01012345678\nsara@example.com\nStrongPass1!\n");
+        std::istringstream in1("Sara Hassan\n01012345678\nsara@example.com\nStrongPass1!\nStrongPass1!\n");
         std::ostringstream out1;
         check(PatientRegistrationForm(auth, in1, out1).run(), "Initial registration should succeed");
     }
 
     // Attempt with +20 format of the exact same Egyptian phone number
-    std::istringstream in2("Mona Adel\n+20 10-1234-5678\nmona@example.com\nAnotherPass2#\n");
+    std::istringstream in2("Mona Adel\n+20 10-1234-5678\nmona@example.com\nAnotherPass2#\nAnotherPass2#\n");
     std::ostringstream out2;
     const bool ok = PatientRegistrationForm(auth, in2, out2).run();
     const std::string output = out2.str();
@@ -416,12 +465,12 @@ void testDuplicateEgyptianPhoneAcrossFormatsRejected() {
 void testDuplicateEmailAndPhoneBothHighlighted() {
     FakeAuthService auth;
     {
-        std::istringstream in1("Sara Hassan\n01012345678\nsara@example.com\nStrongPass1!\n");
+        std::istringstream in1("Sara Hassan\n01012345678\nsara@example.com\nStrongPass1!\nStrongPass1!\n");
         std::ostringstream out1;
         check(PatientRegistrationForm(auth, in1, out1).run(), "Initial registration should succeed");
     }
 
-    std::istringstream in2("Sara Two\n0020 10 1234 5678\nsara@example.com\nAnotherPass2#\n");
+    std::istringstream in2("Sara Two\n0020 10 1234 5678\nsara@example.com\nAnotherPass2#\nAnotherPass2#\n");
     std::ostringstream out2;
     const bool ok = PatientRegistrationForm(auth, in2, out2).run();
     const std::string output = out2.str();
@@ -447,6 +496,7 @@ void testCustomPasswordPolicyDisplayedAndEnforcedWithReentry() {
         "ali@example.com\n"
         "Short123A\n"       // Too short for custom minLength=12 -> rejected immediately
         "LongEnough123\n"   // Meets custom policy -> succeeds!
+        "LongEnough123\n"   // Confirm password
     );
     std::ostringstream out;
     const bool ok = PatientRegistrationForm(auth, in, out).run();
@@ -518,6 +568,7 @@ void testCancellationAndEofAndCrlfHandling() {
             "01055556666\r\n"
             "layla@example.com\r\n"
             "ValidPass1!\r\n"
+            "ValidPass1!\r\n"
         );
         std::ostringstream out;
         check(PatientRegistrationForm(auth, in, out).run(), "CRLF input should succeed");
@@ -532,7 +583,7 @@ void testGenericServiceFailureWithoutFieldErrors() {
     auth.forceGenericFailure = true;
     auth.forcedFailureMessage = "Could not persist patient record.";
 
-    std::istringstream in("Hana Adel\n01012345678\nhana@example.com\nStrongPass1!\n");
+    std::istringstream in("Hana Adel\n01012345678\nhana@example.com\nStrongPass1!\nStrongPass1!\n");
     std::ostringstream out;
     const bool ok = PatientRegistrationForm(auth, in, out).run();
     const std::string output = out.str();
@@ -569,6 +620,7 @@ void testHomeControllerIntegrationRegisterRetryAndLogin() {
         "youssef@example.com\n"  // Valid email
         "short\n"                // Invalid password -> re-enter
         "ClinicPass1!\n"         // Valid password
+        "ClinicPass1!\n"         // Confirm password
         "2\n"                    // Select Login
         "youssef@example.com\n"  // Email
         "ClinicPass1!\n"         // Password
@@ -643,6 +695,7 @@ int main() {
     testValidRegistrationWithoutUserId();
     testImmediatePerFieldRejectionBeforeNextPrompt();
     testPerFieldReentryRecoveryCompletesRegistration();
+    testConfirmPasswordEmptyMismatchAndCancel();
     testDuplicateEmailRejectedAndHighlighted();
     testDuplicateEgyptianPhoneAcrossFormatsRejected();
     testDuplicateEmailAndPhoneBothHighlighted();
