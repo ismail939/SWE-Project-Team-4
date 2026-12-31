@@ -1,13 +1,16 @@
 #include "repositories/CsvPatientRepository.h"
+#include "repositories/CsvDoctorRepository.h"
 #include "services/AuthService.h"
 #include "ui/HomeController.h"
+#include "ui/AdminPortal.h"
 #include "utils/InputUtils.h"
 #include <iostream>
 #include <utility>
 
 int main() {
     CsvPatientRepository patientRepository("data/patients.csv");
-    AuthService authService(patientRepository);
+    CsvDoctorRepository doctorRepository("data/doctors.csv");
+    AuthService authService(patientRepository, PasswordPolicy{}, &doctorRepository);
 
     PortalHandlers handlers;
     handlers.openPatientPortal = [](const SessionUser& user) {
@@ -42,9 +45,9 @@ int main() {
         std::cout << "\n[Doctor Portal] Logged in as " << user.name
                   << " (" << user.email << ").\n";
     };
-    handlers.openAdminPortal = [](const SessionUser& user) {
-        std::cout << "\n[Admin Portal] Logged in as " << user.name
-                  << " (" << user.email << ").\n";
+    handlers.openAdminPortal = [&doctorRepository](const SessionUser& user) {
+        AdminPortal adminPortal(doctorRepository, user);
+        adminPortal.run();
     };
 
     HomeController homeController(authService, std::move(handlers));
