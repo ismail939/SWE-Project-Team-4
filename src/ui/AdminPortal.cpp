@@ -3,6 +3,8 @@
 #include "services/RegistrationValidator.h"
 #include "utils/InputUtils.h"
 #include "utils/PasswordHasher.h"
+#include "services/SpecialityService.h"
+#include "ui/SpecialityMenu.h"
 
 #include <iomanip>
 #include <iostream>
@@ -12,8 +14,10 @@
 AdminPortal::AdminPortal(IDoctorRepository& doctorRepository,
                          const SessionUser& admin,
                          std::istream& in,
-                         std::ostream& out)
-    : doctorRepository_(doctorRepository), admin_(admin), in_(in), out_(out) {}
+                         std::ostream& out,
+                         ISpecialityRepository* specialityRepository)
+    : doctorRepository_(doctorRepository), admin_(admin), in_(in), out_(out),
+      specialityRepository_(specialityRepository) {}
 
 void AdminPortal::renderMenu() const {
     out_ << "\n======================================\n"
@@ -25,6 +29,7 @@ void AdminPortal::renderMenu() const {
          << "2. Add doctor\n"
          << "3. Edit doctor\n"
          << "4. Deactivate doctor\n"
+         << "5. Manage specialities\n"
          << "0. Logout\n"
          << "--------------------------------------\n";
 }
@@ -355,11 +360,21 @@ void AdminPortal::deactivateDoctor() {
     }
 }
 
+void AdminPortal::manageSpecialities() {
+    if (specialityRepository_ == nullptr) {
+        out_ << "[INFO] Speciality repository is not configured.\n";
+        return;
+    }
+    SpecialityService specialityService(*specialityRepository_);
+    SpecialityMenu specialityMenu(specialityService);
+    specialityMenu.showAdminMenu();
+}
+
 void AdminPortal::run() {
     while (true) {
         InputUtils::clearConsole(out_);
         renderMenu();
-        out_ << "Select (0-4): ";
+        out_ << "Select (0-5): ";
         std::string line;
         if (!std::getline(in_, line)) return;
         line = InputUtils::trim(line);
@@ -369,7 +384,8 @@ void AdminPortal::run() {
         else if (line == "2") addDoctor();
         else if (line == "3") editDoctor();
         else if (line == "4") deactivateDoctor();
-        else out_ << "[INVALID] Enter a number from 0 to 4.\n";
+        else if (line == "5") manageSpecialities();
+        else out_ << "[INVALID] Enter a number from 0 to 5.\n";
 
         if (line != "0") InputUtils::pauseForContinue("\nPress Enter to continue...", in_, out_);
     }
