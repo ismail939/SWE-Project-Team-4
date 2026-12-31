@@ -1,4 +1,5 @@
 #pragma once
+#include "services/RegistrationTypes.h"
 #include "utils/PortalTypes.h"
 #include <optional>
 #include <string>
@@ -21,4 +22,21 @@ public:
     ) = 0;
 
     virtual void logout(int userId) = 0;
+
+    virtual RegistrationResult registerPatientDetailed(
+        const std::string& name,
+        const std::string& phone,
+        const std::string& email,
+        const std::string& password
+    ) {
+        RegistrationResult res;
+        std::string err;
+        res.success = registerPatient(name, phone, email, password, err);
+        res.message = res.success ? "Account created successfully." : err;
+        return res;
+    }
+
+    virtual PasswordPolicy getPasswordPolicy() const {
+        return PasswordPolicy{};
+    }
 };

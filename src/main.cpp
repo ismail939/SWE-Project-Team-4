@@ -1,0 +1,53 @@
+#include "repositories/CsvPatientRepository.h"
+#include "services/AuthService.h"
+#include "ui/HomeController.h"
+#include "utils/InputUtils.h"
+#include <iostream>
+#include <utility>
+
+int main() {
+    CsvPatientRepository patientRepository("data/patients.csv");
+    AuthService authService(patientRepository);
+
+    PortalHandlers handlers;
+    handlers.openPatientPortal = [](const SessionUser& user) {
+        const auto renderDashboard = [&]() {
+            std::cout << "\n"
+                      << "======================================\n"
+                      << "         Patient Dashboard\n"
+                      << "======================================\n"
+                      << "Welcome, " << user.name << " (" << user.email << ")\n"
+                      << "--------------------------------------\n"
+                      << "Appointments features coming soon.\n"
+                      << "0. Logout\n"
+                      << "--------------------------------------\n";
+        };
+
+        while (true) {
+            InputUtils::clearConsole();
+            renderDashboard();
+            auto choice = InputUtils::readMenuChoice(
+                "Select (0 to logout): ",
+                0,
+                0,
+                renderDashboard
+            );
+            if (!choice.has_value() || *choice == 0) {
+                std::cout << "\nLogged out successfully.\n";
+                return;
+            }
+        }
+    };
+    handlers.openDoctorPortal = [](const SessionUser& user) {
+        std::cout << "\n[Doctor Portal] Logged in as " << user.name
+                  << " (" << user.email << ").\n";
+    };
+    handlers.openAdminPortal = [](const SessionUser& user) {
+        std::cout << "\n[Admin Portal] Logged in as " << user.name
+                  << " (" << user.email << ").\n";
+    };
+
+    HomeController homeController(authService, std::move(handlers));
+    homeController.run();
+    return 0;
+}
