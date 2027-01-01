@@ -1,15 +1,68 @@
 #include "ui/AdminPortal.h"
 #include "models/Doctor.h"
 #include "services/RegistrationValidator.h"
-#include "utils/InputUtils.h"
-#include "utils/PasswordHasher.h"
 #include "services/SpecialityService.h"
 #include "ui/SpecialityMenu.h"
+#include "utils/InputUtils.h"
+#include "utils/PasswordHasher.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <optional>
 #include <sstream>
+#include <string>
+
+namespace {
+
+std::string toLowerTrimmed(const std::string& raw) {
+    std::string s = InputUtils::trim(raw);
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return s;
+}
+
+std::optional<std::string> matchActiveSpeciality(
+    const ISpecialityRepository& repo,
+    const std::string& input
+) {
+    const std::string target = toLowerTrimmed(input);
+    if (target.empty()) return std::nullopt;
+    for (const auto& spec : repo.getAll()) {
+        if (spec.isActive() && toLowerTrimmed(spec.getName()) == target) {
+            return spec.getName();
+        }
+    }
+    return std::nullopt;
+}
+
+void printActiveSpecialities(std::ostream& out, const std::vector<Speciality>& active) {
+    out << "Active specialities: ";
+    for (std::size_t i = 0; i < active.size(); ++i) {
+        if (i > 0) out << ", ";
+        out << active[i].getName();
+    }
+    out << "\n";
+}
+
+bool parseNonNegativeFee(const std::string& feeText, double& outFee) {
+    if (feeText.empty()) return false;
+    try {
+        std::size_t pos = 0;
+        double fee = std::stod(feeText, &pos);
+        if (pos != feeText.size() || !std::isfinite(fee) || fee < 0.0) {
+            return false;
+        }
+        outFee = fee;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace
 
 AdminPortal::AdminPortal(IDoctorRepository& doctorRepository,
                          const SessionUser& admin,
@@ -52,7 +105,17 @@ void AdminPortal::listDoctors() const {
 
 void AdminPortal::addDoctor() {
     out_ << "\n--- Add Doctor ---\n";
-    out_ << "Enter 0 at any prompt to cancel.\n";
+    out_ << "Enter 0 to cancel (or 'cancel' at Consultation fee).\n";
+
+    std::vector<Speciality> activeSpecialities;
+    if (specialityRepository_ != nullptr) {
+        SpecialityService specialityService(*specialityRepository_);
+        activeSpecialities = specialityService.getActiveSpecialities();
+        if (activeSpecialities.empty()) {
+            out_ << "[INVALID] No active specialities found. Add one in 'Manage specialities' first.\n";
+            return;
+        }
+    }
 
     out_ << "Name: ";
     std::string name;
@@ -60,17 +123,20 @@ void AdminPortal::addDoctor() {
     name = InputUtils::trim(name);
     if (name == "0") return;
 
+    if (!activeSpecialities.empty()) {
+        printActiveSpecialities(out_, activeSpecialities);
+    }
     out_ << "Speciality: ";
     std::string speciality;
     if (!std::getline(in_, speciality)) return;
     speciality = InputUtils::trim(speciality);
     if (speciality == "0") return;
 
-    out_ << "Consultation fee: ";
+    out_ << "Consultation fee (0 allowed, 'cancel' to cancel): ";
     std::string feeText;
     if (!std::getline(in_, feeText)) return;
     feeText = InputUtils::trim(feeText);
-    if (feeText == "0") return;
+    if (toLowerTrimmed(feeText) == "cancel") return;
 
     out_ << "Email: ";
     std::string email;
@@ -84,24 +150,17 @@ void AdminPortal::addDoctor() {
     phone = InputUtils::trim(phone);
     if (phone == "0") return;
 
-    out_ << "Password: ";
-    std::string password;
-    if (!std::getline(in_, password)) return;
-    password = InputUtils::trim(password);
-    if (password == "0") return;
+    auto rawPassword = InputUtils::readPassword("Password (or '0' to cancel): ", in_, out_);
+    if (!rawPassword.has_value()) return;
+    if (*rawPassword == "0") return;
+    const std::string password = *rawPassword;
 
     double fee = -1.0;
-    try {
-        std::size_t pos = 0;
-        fee = std::stod(feeText, &pos);
-        if (pos != feeText.size()) fee = -1.0;
-    } catch (...) {
-        fee = -1.0;
-    }
+    const bool validFee = parseNonNegativeFee(feeText, fee);
 
     if (name.empty() || speciality.empty() || email.empty() ||
-        phone.empty() || password.empty() || fee < 0.0) {
-        out_ << "[INVALID] Name, speciality, email, phone, password, and consultation fee are required.\n";
+        phone.empty() || password.empty() || !validFee) {
+        out_ << "[INVALID] Name, speciality, email, phone, password, and a valid non-negative consultation fee are required.\n";
         return;
     }
 
@@ -110,6 +169,16 @@ void AdminPortal::addDoctor() {
         out_ << "[INVALID] Name: " << nameError->message << "\n";
         return;
     }
+
+    if (specialityRepository_ != nullptr) {
+        auto matched = matchActiveSpeciality(*specialityRepository_, speciality);
+        if (!matched.has_value()) {
+            out_ << "[INVALID] Speciality: Must match an active speciality.\n";
+            return;
+        }
+        speciality = *matched;
+    }
+
     const auto emailError = RegistrationValidator::validateEmail(email);
     if (emailError.has_value()) {
         out_ << "[INVALID] Email: " << emailError->message << "\n";
@@ -171,8 +240,9 @@ void AdminPortal::editDoctor() {
     int id = 0;
     try {
         std::size_t pos = 0;
-        id = std::stoi(InputUtils::trim(idText), &pos);
-        if (pos != InputUtils::trim(idText).size()) id = 0;
+        const std::string trimmedId = InputUtils::trim(idText);
+        id = std::stoi(trimmedId, &pos);
+        if (pos != trimmedId.size()) id = 0;
     } catch (...) {
         id = 0;
     }
@@ -190,6 +260,13 @@ void AdminPortal::editDoctor() {
     if (!std::getline(in_, name)) return;
     name = InputUtils::trim(name);
 
+    if (specialityRepository_ != nullptr) {
+        SpecialityService specialityService(*specialityRepository_);
+        const auto activeSpecialities = specialityService.getActiveSpecialities();
+        if (!activeSpecialities.empty()) {
+            printActiveSpecialities(out_, activeSpecialities);
+        }
+    }
     out_ << "Speciality [" << doctor->getSpeciality() << "]: ";
     std::string speciality;
     if (!std::getline(in_, speciality)) return;
@@ -267,19 +344,23 @@ void AdminPortal::editDoctor() {
     }
 
     if (!name.empty()) doctor->setName(name);
-    if (!speciality.empty()) doctor->setSpeciality(speciality);
-    if (!feeText.empty()) {
-        try {
-            std::size_t pos = 0;
-            double fee = std::stod(feeText, &pos);
-            if (pos == feeText.size() && fee >= 0.0) {
-                doctor->setConsultationFee(fee);
-            } else {
-                out_ << "[INVALID] Consultation fee must be non-negative.\n";
+    if (!speciality.empty()) {
+        if (specialityRepository_ != nullptr) {
+            auto matched = matchActiveSpeciality(*specialityRepository_, speciality);
+            if (!matched.has_value()) {
+                out_ << "[INVALID] Speciality: Must match an active speciality.\n";
                 return;
             }
-        } catch (...) {
-            out_ << "[INVALID] Consultation fee must be non-negative.\n";
+            speciality = *matched;
+        }
+        doctor->setSpeciality(speciality);
+    }
+    if (!feeText.empty()) {
+        double fee = 0.0;
+        if (parseNonNegativeFee(feeText, fee)) {
+            doctor->setConsultationFee(fee);
+        } else {
+            out_ << "[INVALID] Consultation fee must be a finite non-negative number.\n";
             return;
         }
     }
@@ -335,8 +416,9 @@ void AdminPortal::deactivateDoctor() {
     int id = 0;
     try {
         std::size_t pos = 0;
-        id = std::stoi(InputUtils::trim(idText), &pos);
-        if (pos != InputUtils::trim(idText).size()) id = 0;
+        const std::string trimmedId = InputUtils::trim(idText);
+        id = std::stoi(trimmedId, &pos);
+        if (pos != trimmedId.size()) id = 0;
     } catch (...) {
         id = 0;
     }
@@ -366,7 +448,7 @@ void AdminPortal::manageSpecialities() {
         return;
     }
     SpecialityService specialityService(*specialityRepository_);
-    SpecialityMenu specialityMenu(specialityService);
+    SpecialityMenu specialityMenu(specialityService, in_, out_);
     specialityMenu.showAdminMenu();
 }
 

@@ -32,16 +32,20 @@ std::optional<SessionUser> AuthService::authenticate(
         return SessionUser{3, "Clinic Admin", "admin@clinic.com", UserRole::Admin};
     }
 
-    if (doctorRepo_ != nullptr) {
-        const std::string normalizedPhone = RegistrationValidator::normalizePhone(trimmedId);
+   if (doctorRepo_ != nullptr) {
+        const bool validPhoneId =
+            !RegistrationValidator::validatePhone(trimmedId).has_value();
+        const std::string normalizedPhone = validPhoneId
+            ? RegistrationValidator::normalizePhone(trimmedId)
+            : "";
         for (const auto& doctor : doctorRepo_->getAll()) {
             if (!doctor.isActive()) continue;
             const bool emailMatches =
-                RegistrationValidator::normalizeEmail(doctor.getEmail()) == normalizedId &&
-                !normalizedId.empty();
+                !normalizedId.empty() &&
+                RegistrationValidator::normalizeEmail(doctor.getEmail()) == normalizedId;
             const bool phoneMatches =
-                RegistrationValidator::normalizePhone(doctor.getPhone()) == normalizedPhone &&
-                !normalizedPhone.empty();
+                !normalizedPhone.empty() &&
+                RegistrationValidator::normalizePhone(doctor.getPhone()) == normalizedPhone;
             if ((emailMatches || phoneMatches) &&
                 PasswordHasher::verifyPassword(password, doctor.getPasswordHash())) {
                 return SessionUser{

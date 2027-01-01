@@ -68,7 +68,6 @@ void HomeController::handlePortalSelection(UserRole targetRole) {
 
     dispatchToPortal(*user);
     authService_.logout(user->userId);
-    InputUtils::pauseForContinue();
 }
 
 std::optional<SessionUser> HomeController::runPatientEntry() {

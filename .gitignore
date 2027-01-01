@@ -20,4 +20,5 @@ Thumbs.db
 docs/yaya_docs
 
 # data 
-/data
+data/
+*.csv

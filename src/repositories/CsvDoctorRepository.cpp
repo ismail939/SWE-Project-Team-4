@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -28,8 +29,9 @@ bool parseId(const std::string& raw, int& id) {
         if (!std::isdigit(ch)) return false;
     }
     try {
-        id = std::stoi(value);
-        return id > 0;
+        std::size_t pos = 0;
+        id = std::stoi(value, &pos);
+        return pos == value.size() && id > 0;
     } catch (...) {
         return false;
     }
@@ -41,7 +43,7 @@ bool parseFee(const std::string& raw, double& fee) {
     try {
         std::size_t pos = 0;
         fee = std::stod(value, &pos);
-        return pos == value.size() && fee >= 0.0;
+        return pos == value.size() && std::isfinite(fee) && fee >= 0.0;
     } catch (...) {
         return false;
     }
@@ -51,8 +53,13 @@ bool saveAll(const std::string& filePath, const std::vector<Doctor>& doctors) {
     if (filePath.empty()) return false;
     std::filesystem::path target(filePath);
     std::error_code ec;
-    std::filesystem::create_directories(target.parent_path(), ec);
-    if (ec) return false;
+    if (std::filesystem::is_directory(target, ec)) return false;
+
+    const std::filesystem::path parentDir = target.parent_path();
+    if (!parentDir.empty()) {
+        std::filesystem::create_directories(parentDir, ec);
+        if (ec) return false;
+    }
 
     const std::filesystem::path temp(filePath + ".tmp");
     {
@@ -74,11 +81,18 @@ bool saveAll(const std::string& filePath, const std::vector<Doctor>& doctors) {
             }) << '\n';
         }
         out.flush();
-        if (!out) return false;
+        const bool flushOk = static_cast<bool>(out);
+        out.close();
+        if (!flushOk || out.fail()) {
+            std::error_code removeEc;
+            std::filesystem::remove(temp, removeEc);
+            return false;
+        }
     }
     std::filesystem::rename(temp, target, ec);
     if (ec) {
-        std::filesystem::remove(temp, ec);
+        std::error_code removeEc;
+        std::filesystem::remove(temp, removeEc);
         return false;
     }
     return true;
@@ -91,6 +105,11 @@ CsvDoctorRepository::CsvDoctorRepository(std::string filePath)
 
 std::vector<Doctor> CsvDoctorRepository::getAll() const {
     std::vector<Doctor> doctors;
+    if (filePath_.empty()) return doctors;
+
+    std::error_code ec;
+    if (std::filesystem::is_directory(filePath_, ec)) return doctors;
+
     std::ifstream in(filePath_, std::ios::in | std::ios::binary);
     if (!in.is_open()) return doctors;
 
@@ -108,7 +127,7 @@ std::vector<Doctor> CsvDoctorRepository::getAll() const {
             } else {
                 bool active = trim(row[7]) != "0";
                 doctors.emplace_back(id, row[1], row[2], fee,
-                                    row[4], row[5], row[6], active);
+                                     row[4], row[5], row[6], active);
             }
         }
     }
@@ -116,6 +135,7 @@ std::vector<Doctor> CsvDoctorRepository::getAll() const {
 }
 
 std::optional<Doctor> CsvDoctorRepository::getById(int doctorId) const {
+    if (doctorId <= 0) return std::nullopt;
     for (const auto& doctor : getAll()) {
         if (doctor.getDoctorId() == doctorId) return doctor;
     }
@@ -132,18 +152,19 @@ int CsvDoctorRepository::nextId() const {
 
 bool CsvDoctorRepository::add(const Doctor& doctor) {
     if (doctor.getDoctorId() <= 0 || trim(doctor.getName()).empty() ||
-        trim(doctor.getSpeciality()).empty() || doctor.getConsultationFee() < 0.0 ||
+        trim(doctor.getSpeciality()).empty() ||
+        !std::isfinite(doctor.getConsultationFee()) || doctor.getConsultationFee() < 0.0 ||
         trim(doctor.getEmail()).empty() || trim(doctor.getPhone()).empty() ||
         trim(doctor.getPasswordHash()).empty()) {
         return false;
     }
     auto doctors = getAll();
-    if (getById(doctor.getDoctorId()).has_value()) return false;
+    const std::string normalizedEmail = RegistrationValidator::normalizeEmail(doctor.getEmail());
+    const std::string normalizedPhone = RegistrationValidator::normalizePhone(doctor.getPhone());
     for (const auto& existing : doctors) {
-        if (RegistrationValidator::normalizeEmail(existing.getEmail()) ==
-            RegistrationValidator::normalizeEmail(doctor.getEmail())) return false;
-        if (RegistrationValidator::normalizePhone(existing.getPhone()) ==
-            RegistrationValidator::normalizePhone(doctor.getPhone())) return false;
+        if (existing.getDoctorId() == doctor.getDoctorId()) return false;
+        if (RegistrationValidator::normalizeEmail(existing.getEmail()) == normalizedEmail) return false;
+        if (RegistrationValidator::normalizePhone(existing.getPhone()) == normalizedPhone) return false;
     }
     doctors.push_back(doctor);
     return saveAll(filePath_, doctors);
@@ -151,21 +172,22 @@ bool CsvDoctorRepository::add(const Doctor& doctor) {
 
 bool CsvDoctorRepository::update(const Doctor& doctor) {
     if (doctor.getDoctorId() <= 0 || trim(doctor.getName()).empty() ||
-        trim(doctor.getSpeciality()).empty() || doctor.getConsultationFee() < 0.0 ||
+        trim(doctor.getSpeciality()).empty() ||
+        !std::isfinite(doctor.getConsultationFee()) || doctor.getConsultationFee() < 0.0 ||
         trim(doctor.getEmail()).empty() || trim(doctor.getPhone()).empty() ||
         trim(doctor.getPasswordHash()).empty()) {
         return false;
     }
     auto doctors = getAll();
+    const std::string normalizedEmail = RegistrationValidator::normalizeEmail(doctor.getEmail());
+    const std::string normalizedPhone = RegistrationValidator::normalizePhone(doctor.getPhone());
     bool found = false;
     for (auto& existing : doctors) {
         if (existing.getDoctorId() == doctor.getDoctorId()) {
             for (const auto& other : doctors) {
                 if (other.getDoctorId() == doctor.getDoctorId()) continue;
-                if (RegistrationValidator::normalizeEmail(other.getEmail()) ==
-                    RegistrationValidator::normalizeEmail(doctor.getEmail())) return false;
-                if (RegistrationValidator::normalizePhone(other.getPhone()) ==
-                    RegistrationValidator::normalizePhone(doctor.getPhone())) return false;
+                if (RegistrationValidator::normalizeEmail(other.getEmail()) == normalizedEmail) return false;
+                if (RegistrationValidator::normalizePhone(other.getPhone()) == normalizedPhone) return false;
             }
             existing = doctor;
             found = true;
