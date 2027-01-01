@@ -5,13 +5,17 @@
 SpecialityService::SpecialityService(ISpecialityRepository& repo)
     : repo_(repo) {}
 
-std::string SpecialityService::normalize(const std::string& str) {
+std::string SpecialityService::trimText(const std::string& str) {
     std::size_t start = str.find_first_not_of(" \t\r\n");
     if (start == std::string::npos) return "";
     std::size_t end = str.find_last_not_of(" \t\r\n");
-    std::string trimmed = str.substr(start, end - start + 1);
+    return str.substr(start, end - start + 1);
+}
+
+std::string SpecialityService::normalize(const std::string& str) {
+    std::string trimmed = trimText(str);
     std::transform(trimmed.begin(), trimmed.end(), trimmed.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return trimmed;
 }
 
@@ -25,6 +29,14 @@ bool SpecialityService::isDuplicate(const std::string& normalizedName, int exclu
 }
 
 bool SpecialityService::addSpeciality(const std::string& name, std::string& errorMessage) {
+    return addSpeciality(name, "", errorMessage);
+}
+
+bool SpecialityService::addSpeciality(
+    const std::string& name,
+    const std::string& description,
+    std::string& errorMessage
+) {
     std::string norm = normalize(name);
     if (norm.empty()) {
         errorMessage = "Speciality name cannot be empty.";
@@ -40,9 +52,7 @@ bool SpecialityService::addSpeciality(const std::string& name, std::string& erro
     }
 
     int newId = repo_.nextId();
-    std::size_t start = name.find_first_not_of(" \t\r\n");
-    std::size_t end = name.find_last_not_of(" \t\r\n");
-    Speciality spec(newId, name.substr(start, end - start + 1), true);
+    Speciality spec(newId, trimText(name), true, trimText(description));
     if (!repo_.add(spec)) {
         errorMessage = "Failed to save speciality.";
         return false;
@@ -72,11 +82,29 @@ bool SpecialityService::renameSpeciality(int id, const std::string& newName, std
         return false;
     }
 
-    std::size_t start = newName.find_first_not_of(" \t\r\n");
-    std::size_t end = newName.find_last_not_of(" \t\r\n");
-    existing->setName(newName.substr(start, end - start + 1));
+    existing->setName(trimText(newName));
     if (!repo_.update(*existing)) {
         errorMessage = "Failed to update speciality.";
+        return false;
+    }
+    errorMessage.clear();
+    return true;
+}
+
+bool SpecialityService::updateDescription(
+    int id,
+    const std::string& description,
+    std::string& errorMessage
+) {
+    auto existing = repo_.getById(id);
+    if (!existing) {
+        errorMessage = "Speciality not found.";
+        return false;
+    }
+
+    existing->setDescription(trimText(description));
+    if (!repo_.update(*existing)) {
+        errorMessage = "Failed to update speciality description.";
         return false;
     }
     errorMessage.clear();
