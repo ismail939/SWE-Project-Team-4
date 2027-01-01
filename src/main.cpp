@@ -1,6 +1,7 @@
 #include "repositories/CsvPatientRepository.h"
 #include "repositories/CsvDoctorRepository.h"
 #include "repositories/CsvSpecialityRepository.h"
+#include "repositories/CsvScheduleRepository.h"
 #include "services/AuthService.h"
 #include "ui/HomeController.h"
 #include "ui/AdminPortal.h"
@@ -50,7 +51,15 @@ int main() {
     };
     handlers.openAdminPortal = [&doctorRepository](const SessionUser& user) {
         CsvSpecialityRepository specialityRepository("data/specialities.csv");
-        AdminPortal adminPortal(doctorRepository, user, std::cin, std::cout, &specialityRepository);
+        CsvScheduleRepository scheduleRepository("data/schedules.csv");
+        AdminPortal adminPortal(
+            doctorRepository,
+            user,
+            std::cin,
+            std::cout,
+            &specialityRepository,
+            &scheduleRepository
+        );
         adminPortal.run();
     };
 

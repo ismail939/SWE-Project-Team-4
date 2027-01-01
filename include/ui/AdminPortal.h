@@ -1,6 +1,7 @@
 #pragma once
 
 #include "repositories/IDoctorRepository.h"
+#include "repositories/IScheduleRepository.h"
 #include "repositories/ISpecialityRepository.h"
 #include "utils/PortalTypes.h"
 #include <iostream>
@@ -13,7 +14,8 @@ public:
                 const SessionUser& admin,
                 std::istream& in = std::cin,
                 std::ostream& out = std::cout,
-                ISpecialityRepository* specialityRepository = nullptr);
+                ISpecialityRepository* specialityRepository = nullptr,
+                IScheduleRepository* scheduleRepository = nullptr);
 
     void run();
 
@@ -23,6 +25,7 @@ private:
     std::istream& in_;
     std::ostream& out_;
     ISpecialityRepository* specialityRepository_;
+    IScheduleRepository* scheduleRepository_;
 
     void renderMenu() const;
     void listDoctors() const;
@@ -30,4 +33,5 @@ private:
     void editDoctor();
     void deactivateDoctor();
     void manageSpecialities();
+    void manageSchedules();
 };
