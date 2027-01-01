@@ -12,6 +12,16 @@
 
 namespace {
 
+constexpr std::array<const char*, 7> kCanonicalDays = {
+    "Sunday", "Monday", "Tuesday", "Wednesday",
+    "Thursday", "Friday", "Saturday"
+};
+
+constexpr std::array<const char*, 7> kLowerDays = {
+    "sunday", "monday", "tuesday", "wednesday",
+    "thursday", "friday", "saturday"
+};
+
 std::string trim(const std::string& value) {
     auto isNotSpace = [](unsigned char ch) { return !std::isspace(ch); };
     auto first = std::find_if(value.begin(), value.end(), isNotSpace);
@@ -29,16 +39,19 @@ std::string normalize(const std::string& value) {
 
 int daySortOrder(const std::string& day) {
     const std::string lower = normalize(day);
-    static constexpr std::array<const char*, 7> kDays = {
-        "sunday", "monday", "tuesday", "wednesday",
-        "thursday", "friday", "saturday"
-    };
-    for (std::size_t i = 0; i < kDays.size(); ++i) {
-        if (lower == kDays[i]) {
+    for (std::size_t i = 0; i < kLowerDays.size(); ++i) {
+        if (lower == kLowerDays[i]) {
             return static_cast<int>(i);
         }
     }
     return 7;
+}
+
+bool isValidWorkingSchedule(const DoctorSchedule& schedule) {
+    return !schedule.isOff() &&
+           schedule.getMaxPatients() > 0 &&
+           !trim(schedule.getStartTime()).empty() &&
+           !trim(schedule.getEndTime()).empty();
 }
 
 std::vector<DoctorSchedule> filterAndSortWorkingSchedules(
@@ -46,10 +59,7 @@ std::vector<DoctorSchedule> filterAndSortWorkingSchedules(
 ) {
     std::vector<DoctorSchedule> working;
     for (const auto& schedule : schedules) {
-        if (!schedule.isOff() &&
-            schedule.getMaxPatients() > 0 &&
-            !trim(schedule.getStartTime()).empty() &&
-            !trim(schedule.getEndTime()).empty()) {
+        if (isValidWorkingSchedule(schedule)) {
             working.push_back(schedule);
         }
     }
@@ -65,14 +75,45 @@ std::vector<DoctorSchedule> filterAndSortWorkingSchedules(
 
 } // namespace
 
+std::string WeeklyDaySchedule::formatHours() const {
+    if (isOff || !isConfigured || trim(startTime).empty() || trim(endTime).empty()) {
+        return "-";
+    }
+    return startTime + "-" + endTime;
+}
+
+std::string WeeklyDaySchedule::formatCapacity() const {
+    if (isOff || !isConfigured || maxPatients <= 0) {
+        return "-";
+    }
+    return std::to_string(bookedPatients) + "/" + std::to_string(maxPatients);
+}
+
+std::string WeeklyDaySchedule::formatStatus() const {
+    if (!isConfigured) {
+        return "Off (Not scheduled)";
+    }
+    switch (status) {
+        case DayAvailabilityStatus::Available:
+            return "Available (" + std::to_string(remainingCapacity) + " left)";
+        case DayAvailabilityStatus::Full:
+            return "Full";
+        case DayAvailabilityStatus::Off:
+            return "Off";
+    }
+    return "Off";
+}
+
 DoctorDiscoveryService::DoctorDiscoveryService(
     ISpecialityRepository& specialityRepo,
     IDoctorRepository& doctorRepo,
-    IScheduleRepository* scheduleRepo
+    IScheduleRepository* scheduleRepo,
+    BookedCountProvider bookedCountProvider
 )
     : specialityRepo_(specialityRepo),
       doctorRepo_(doctorRepo),
-      scheduleRepo_(scheduleRepo) {}
+      scheduleRepo_(scheduleRepo),
+      bookedCountProvider_(std::move(bookedCountProvider)) {}
 
 std::vector<SpecialitySummary> DoctorDiscoveryService::getAvailableSpecialities() const {
     std::unordered_map<std::string, int> doctorCounts;
@@ -181,6 +222,101 @@ std::vector<DoctorListing> DoctorDiscoveryService::getDoctorsBySpecialityName(
                   return a.doctorId < b.doctorId;
               });
     return listings;
+}
+
+std::optional<DoctorWeeklySchedule> DoctorDiscoveryService::getDoctorWeeklySchedule(
+    int doctorId
+) const {
+    if (doctorId <= 0) return std::nullopt;
+    const auto doctor = doctorRepo_.getById(doctorId);
+    if (!doctor.has_value() || !doctor->isActive()) {
+        return std::nullopt;
+    }
+
+    DoctorWeeklySchedule result;
+    result.doctorId = doctor->getDoctorId();
+    result.doctorName = doctor->getName();
+    result.speciality = doctor->getSpeciality();
+    result.consultationFee = doctor->getConsultationFee();
+    result.rating = doctor->getRating();
+    result.reviewCount = doctor->getReviewCount();
+
+    if (scheduleRepo_ == nullptr) {
+        result.scheduleSourceAvailable = false;
+        return result;
+    }
+
+    result.scheduleSourceAvailable = true;
+    std::array<std::optional<DoctorSchedule>, 7> schedulesByDay{};
+    for (const auto& schedule : scheduleRepo_->getByDoctorId(doctorId)) {
+        const int idx = daySortOrder(schedule.getDayOfWeek());
+        if (idx < 0 || idx >= 7) continue;
+        auto& slot = schedulesByDay[static_cast<std::size_t>(idx)];
+        if (!slot.has_value() || schedule.getScheduleId() < slot->getScheduleId()) {
+            slot = schedule;
+        }
+    }
+
+    result.days.reserve(7);
+    for (std::size_t i = 0; i < kCanonicalDays.size(); ++i) {
+        WeeklyDaySchedule day;
+        day.dayOfWeek = kCanonicalDays[i];
+
+        if (schedulesByDay[i].has_value()) {
+            const DoctorSchedule& sched = *schedulesByDay[i];
+            day.isConfigured = true;
+            day.isOff = sched.isOff();
+            day.startTime = trim(sched.getStartTime());
+            day.endTime = trim(sched.getEndTime());
+            day.maxPatients = sched.getMaxPatients();
+
+            if (isValidWorkingSchedule(sched)) {
+                int booked = 0;
+                if (bookedCountProvider_) {
+                    booked = std::max(0, bookedCountProvider_(doctorId, day.dayOfWeek));
+                }
+                day.bookedPatients = booked;
+                if (booked < day.maxPatients) {
+                    day.remainingCapacity = day.maxPatients - booked;
+                    day.status = DayAvailabilityStatus::Available;
+                    day.canBook = true;
+                } else {
+                    day.remainingCapacity = 0;
+                    day.status = DayAvailabilityStatus::Full;
+                    day.canBook = false;
+                }
+            } else {
+                // Keep Off days (including toggled-off rows with preserved hours) non-bookable.
+                day.isOff = true;
+                day.bookedPatients = 0;
+                day.remainingCapacity = 0;
+                day.status = DayAvailabilityStatus::Off;
+                day.canBook = false;
+            }
+        }
+
+        result.days.push_back(std::move(day));
+    }
+
+    return result;
+}
+
+std::optional<WeeklyDaySchedule> DoctorDiscoveryService::getDoctorDaySchedule(
+    int doctorId,
+    const std::string& dayOfWeek
+) const {
+    const int targetIdx = daySortOrder(dayOfWeek);
+    if (targetIdx < 0 || targetIdx >= 7) {
+        return std::nullopt;
+    }
+    const auto weekly = getDoctorWeeklySchedule(doctorId);
+    if (!weekly.has_value() || !weekly->scheduleSourceAvailable) {
+        return std::nullopt;
+    }
+    if (static_cast<std::size_t>(targetIdx) >= weekly->days.size()) {
+        return std::nullopt;
+    }
+    return weekly->days[static_cast<std::size_t>(targetIdx)];
 }
 
 std::string DoctorDiscoveryService::formatAvailability(

@@ -255,6 +255,7 @@ void testPatientPortalBrowseFlow() {
         "9\n"    // Out-of-range speciality
         "abc\n"  // Non-numeric speciality
         "1\n"    // Cardiology (AC2)
+        "0\n"    // Back from Cardiology doctor list
         "2\n"    // Dermatology (AC3: No doctors)
         "0\n"    // Back
         "0\n"    // Logout
