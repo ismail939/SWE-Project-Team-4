@@ -1,6 +1,7 @@
 #pragma once
 
 #include "repositories/IPatientRepository.h"
+#include "repositories/IDoctorRepository.h"
 #include "services/IAuthService.h"
 #include "services/RegistrationTypes.h"
 
@@ -12,8 +13,9 @@ public:
     explicit AuthService(
         IPatientRepository& patientRepo,
         PasswordPolicy policy = PasswordPolicy{},
-        std::string adminFilePath = "data/admin.csv"
+        IDoctorRepository* doctorRepo = nullptr
     );
+    AuthService(IPatientRepository& patientRepo, IDoctorRepository* doctorRepo);
 
     std::optional<SessionUser> authenticate(
         const std::string& identifier,
@@ -42,7 +44,7 @@ public:
 private:
     IPatientRepository& patientRepo_;
     PasswordPolicy policy_;
-    std::string adminFilePath_;
+    IDoctorRepository* doctorRepo_;
 };
 
 using AuthenticationService = AuthService;
