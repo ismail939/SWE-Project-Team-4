@@ -11,7 +11,8 @@ class AuthService : public IAuthService {
 public:
     explicit AuthService(
         IPatientRepository& patientRepo,
-        PasswordPolicy policy = PasswordPolicy{}
+        PasswordPolicy policy = PasswordPolicy{},
+        std::string adminFilePath = "data/admin.csv"
     );
 
     std::optional<SessionUser> authenticate(
@@ -41,6 +42,7 @@ public:
 private:
     IPatientRepository& patientRepo_;
     PasswordPolicy policy_;
+    std::string adminFilePath_;
 };
 
 using AuthenticationService = AuthService;
