@@ -5,6 +5,7 @@
 #include "services/AuthService.h"
 #include "ui/HomeController.h"
 #include "ui/AdminPortal.h"
+#include "ui/PatientPortal.h"
 #include "utils/InputUtils.h"
 #include <iostream>
 #include <utility>
@@ -15,34 +16,18 @@ int main() {
     AuthService authService(patientRepository, PasswordPolicy{}, &doctorRepository);
 
     PortalHandlers handlers;
-    handlers.openPatientPortal = [](const SessionUser& user) {
-        const auto renderDashboard = [&]() {
-            std::cout << "\n"
-                      << "======================================\n"
-                      << "         Patient Dashboard\n"
-                      << "======================================\n"
-                      << "Welcome, " << user.name << " (" << user.email << ")\n"
-                      << "--------------------------------------\n"
-                      << "Appointments features coming soon.\n"
-                      << "0. Logout\n"
-                      << "--------------------------------------\n";
-        };
-
-        while (true) {
-            InputUtils::clearConsole();
-            renderDashboard();
-            auto choice = InputUtils::readMenuChoice(
-                "Select (0 to logout): ",
-                0,
-                0,
-                renderDashboard
-            );
-            if (!choice.has_value() || *choice == 0) {
-                std::cout << "\nLogged out successfully.\n";
-                InputUtils::pauseForContinue();
-                return;
-            }
-        }
+    handlers.openPatientPortal = [&doctorRepository](const SessionUser& user) {
+        CsvSpecialityRepository specialityRepository("data/specialities.csv");
+        CsvScheduleRepository scheduleRepository("data/schedules.csv");
+        PatientPortal patientPortal(
+            user,
+            specialityRepository,
+            doctorRepository,
+            &scheduleRepository,
+            std::cin,
+            std::cout
+        );
+        patientPortal.run();
     };
     handlers.openDoctorPortal = [](const SessionUser& user) {
         std::cout << "\n[Doctor Portal] Logged in as " << user.name

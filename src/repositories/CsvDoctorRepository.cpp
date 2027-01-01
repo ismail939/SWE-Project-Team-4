@@ -37,6 +37,21 @@ bool parseId(const std::string& raw, int& id) {
     }
 }
 
+bool parseNonNegativeInt(const std::string& raw, int& outValue) {
+    const std::string value = trim(raw);
+    if (value.empty()) return false;
+    for (unsigned char ch : value) {
+        if (!std::isdigit(ch)) return false;
+    }
+    try {
+        std::size_t pos = 0;
+        outValue = std::stoi(value, &pos);
+        return pos == value.size() && outValue >= 0;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool parseFee(const std::string& raw, double& fee) {
     const std::string value = trim(raw);
     if (value.empty()) return false;
@@ -47,6 +62,35 @@ bool parseFee(const std::string& raw, double& fee) {
     } catch (...) {
         return false;
     }
+}
+
+bool parseRating(const std::string& raw, double& rating) {
+    const std::string value = trim(raw);
+    if (value.empty()) return false;
+    try {
+        std::size_t pos = 0;
+        rating = std::stod(value, &pos);
+        if (pos != value.size() || !std::isfinite(rating) ||
+            rating < 0.0 || rating > 5.0) {
+            return false;
+        }
+        if (rating == 0.0) rating = 0.0;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool isValidDoctor(const Doctor& doctor) {
+    return doctor.getDoctorId() > 0 &&
+           !trim(doctor.getName()).empty() &&
+           !trim(doctor.getSpeciality()).empty() &&
+           std::isfinite(doctor.getConsultationFee()) && doctor.getConsultationFee() >= 0.0 &&
+           std::isfinite(doctor.getRating()) && doctor.getRating() >= 0.0 && doctor.getRating() <= 5.0 &&
+           doctor.getReviewCount() >= 0 &&
+           !trim(doctor.getEmail()).empty() &&
+           !trim(doctor.getPhone()).empty() &&
+           !trim(doctor.getPasswordHash()).empty();
 }
 
 bool saveAll(const std::string& filePath, const std::vector<Doctor>& doctors) {
@@ -65,10 +109,13 @@ bool saveAll(const std::string& filePath, const std::vector<Doctor>& doctors) {
     {
         std::ofstream out(temp, std::ios::out | std::ios::binary | std::ios::trunc);
         if (!out.is_open()) return false;
-        out << "doctorId,name,speciality,consultationFee,email,phone,passwordHash,active\n";
+        out << "doctorId,name,speciality,consultationFee,email,phone,passwordHash,active,rating,reviewCount\n";
         for (const auto& doctor : doctors) {
             std::ostringstream fee;
             fee << std::fixed << std::setprecision(2) << doctor.getConsultationFee();
+            std::ostringstream rating;
+            rating << std::fixed << std::setprecision(2)
+                   << (doctor.getRating() == 0.0 ? 0.0 : doctor.getRating());
             out << CsvUtils::formatRow({
                 std::to_string(doctor.getDoctorId()),
                 doctor.getName(),
@@ -77,7 +124,9 @@ bool saveAll(const std::string& filePath, const std::vector<Doctor>& doctors) {
                 doctor.getEmail(),
                 doctor.getPhone(),
                 doctor.getPasswordHash(),
-                doctor.isActive() ? "1" : "0"
+                doctor.isActive() ? "1" : "0",
+                rating.str(),
+                std::to_string(doctor.getReviewCount())
             }) << '\n';
         }
         out.flush();
@@ -117,18 +166,28 @@ std::vector<Doctor> CsvDoctorRepository::getAll() const {
     for (std::size_t i = 0; i < records.size(); ++i) {
         const auto& row = records[i];
         if (i == 0 && !row.empty() && trim(row[0]) == "doctorId") continue;
-        if (row.size() != 4 && row.size() != 8) continue;
+        if (row.size() != 4 && row.size() != 8 && row.size() != 10) continue;
 
         int id = 0;
         double fee = 0.0;
-        if (parseId(row[0], id) && parseFee(row[3], fee)) {
-            if (row.size() == 4) {
-                doctors.emplace_back(id, row[1], row[2], fee);
-            } else {
-                bool active = trim(row[7]) != "0";
-                doctors.emplace_back(id, row[1], row[2], fee,
-                                     row[4], row[5], row[6], active);
+        if (!parseId(row[0], id) || !parseFee(row[3], fee)) continue;
+
+        if (row.size() == 4) {
+            doctors.emplace_back(id, row[1], row[2], fee);
+        } else if (row.size() == 8) {
+            bool active = trim(row[7]) != "0";
+            doctors.emplace_back(id, row[1], row[2], fee,
+                                 row[4], row[5], row[6], active);
+        } else {
+            double rating = 0.0;
+            int reviewCount = 0;
+            if (!parseRating(row[8], rating) || !parseNonNegativeInt(row[9], reviewCount)) {
+                continue;
             }
+            bool active = trim(row[7]) != "0";
+            doctors.emplace_back(id, row[1], row[2], fee,
+                                 row[4], row[5], row[6], active,
+                                 rating, reviewCount);
         }
     }
     return doctors;
@@ -151,11 +210,7 @@ int CsvDoctorRepository::nextId() const {
 }
 
 bool CsvDoctorRepository::add(const Doctor& doctor) {
-    if (doctor.getDoctorId() <= 0 || trim(doctor.getName()).empty() ||
-        trim(doctor.getSpeciality()).empty() ||
-        !std::isfinite(doctor.getConsultationFee()) || doctor.getConsultationFee() < 0.0 ||
-        trim(doctor.getEmail()).empty() || trim(doctor.getPhone()).empty() ||
-        trim(doctor.getPasswordHash()).empty()) {
+    if (!isValidDoctor(doctor)) {
         return false;
     }
     auto doctors = getAll();
@@ -171,11 +226,7 @@ bool CsvDoctorRepository::add(const Doctor& doctor) {
 }
 
 bool CsvDoctorRepository::update(const Doctor& doctor) {
-    if (doctor.getDoctorId() <= 0 || trim(doctor.getName()).empty() ||
-        trim(doctor.getSpeciality()).empty() ||
-        !std::isfinite(doctor.getConsultationFee()) || doctor.getConsultationFee() < 0.0 ||
-        trim(doctor.getEmail()).empty() || trim(doctor.getPhone()).empty() ||
-        trim(doctor.getPasswordHash()).empty()) {
+    if (!isValidDoctor(doctor)) {
         return false;
     }
     auto doctors = getAll();

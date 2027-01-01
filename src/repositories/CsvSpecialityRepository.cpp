@@ -10,7 +10,8 @@
 
 namespace {
 
-constexpr std::size_t kExpectedColumns = 3;
+constexpr std::size_t kLegacyColumns = 3;
+constexpr std::size_t kExpectedColumns = 4;
 
 std::string trim(const std::string& value) {
     auto isNotSpace = [](unsigned char ch) { return !std::isspace(ch); };
@@ -70,10 +71,11 @@ std::vector<Speciality> CsvSpecialityRepository::getAll() const {
     const auto rows = CsvUtils::parseRecords(file);
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto& row = rows[i];
-        if (i == 0 && row.size() == kExpectedColumns && trim(row[0]) == "Id") {
+        if (i == 0 && (row.size() == kLegacyColumns || row.size() == kExpectedColumns) &&
+            trim(row[0]) == "Id") {
             continue;
         }
-        if (row.size() != kExpectedColumns) continue;
+        if (row.size() != kLegacyColumns && row.size() != kExpectedColumns) continue;
 
         int id = 0;
         bool active = false;
@@ -81,7 +83,8 @@ std::vector<Speciality> CsvSpecialityRepository::getAll() const {
         if (trim(row[1]).empty()) continue;
         if (!parseActive(row[2], active)) continue;
 
-        result.emplace_back(id, row[1], active);
+        const std::string description = (row.size() == kExpectedColumns) ? row[3] : "";
+        result.emplace_back(id, row[1], active, description);
     }
     return result;
 }
@@ -152,12 +155,13 @@ bool CsvSpecialityRepository::saveAll(const std::vector<Speciality>& items) cons
         std::ofstream file(tempPath, std::ios::out | std::ios::binary | std::ios::trunc);
         if (!file.is_open()) return false;
 
-        file << "Id,Name,IsActive\n";
+        file << "Id,Name,IsActive,Description\n";
         for (const auto& s : items) {
             file << CsvUtils::formatRow({
                 std::to_string(s.getId()),
                 s.getName(),
-                s.isActive() ? "true" : "false"
+                s.isActive() ? "true" : "false",
+                s.getDescription()
             }) << '\n';
         }
 
