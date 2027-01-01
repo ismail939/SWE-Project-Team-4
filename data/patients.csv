@@ -1,3 +1,0 @@
-userId,name,email,passwordHash,phone,dateOfBirth
-1,one,one@one.com,pbkdf2_sha256$10000$edaa7dfc96d839d2814ddd9d95ebe107$5de6beab06e46f6550bf130b6c260b827a8d90e5478354c60b0fb1a0728df8dd,01069478817,
-2,nig,nig@nig.com,pbkdf2_sha256$10000$7ec7fadef0b0bce4df40a98950bec8f1$14c84897f0100dd081d0a1d23af71cca48f41b889cd1f76cddcaf13c463a545e,01069478818,
