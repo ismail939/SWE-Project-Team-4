@@ -1,4 +1,6 @@
 #include "ui/PatientPortal.h"
+#include "services/ReservationService.h"
+#include <ctime>
 #include "utils/InputUtils.h"
 
 #include <algorithm>
@@ -76,6 +78,10 @@ PatientPortal::PatientPortal(
           std::move(bookedCountProvider)
       ),
       onOpenReservation_(std::move(onOpenReservation)) {}
+
+void PatientPortal::setReservationService(ReservationService* reservationService) {
+    reservationService_ = reservationService;
+}
 
 void PatientPortal::renderMenu() const {
     out_ << "\n======================================\n"
@@ -247,6 +253,23 @@ void PatientPortal::showReservationConfirmation(
 
             if (onOpenReservation_) {
                 onOpenReservation_(selection);
+            } else if (reservationService_ != nullptr) {
+                const long long nowEpoch = static_cast<long long>(std::time(nullptr));
+                const int scheduleId = freshDay->scheduleId;
+                const auto res = reservationService_->createTemporaryReservation(
+                    scheduleId,
+                    selection.doctorId,
+                    patient_.userId,
+                    selection.dayOfWeek,
+                    nowEpoch);
+                if (res.success) {
+                    out_ << "\n[PENDING PAYMENT] Temporary reservation created: "
+                         << res.appointment.getAppointmentId()
+                         << " (expires in 15 minutes).\n";
+                } else {
+                    out_ << "\n[REJECTED] " << res.message << "\n";
+                }
+                InputUtils::pauseForContinue("\nPress Enter to continue...", in_, out_);
             } else {
                 out_ << "\n[INFO] Reservation confirmation ready for "
                      << selection.doctorName << " on " << selection.dayOfWeek

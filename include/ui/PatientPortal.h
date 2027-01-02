@@ -27,6 +27,8 @@ struct ReservationSelection {
     int remainingCapacity = 0;
 };
 
+class ReservationService;
+
 class PatientPortal {
 public:
     using ReservationCallback = std::function<void(const ReservationSelection&)>;
@@ -43,6 +45,7 @@ public:
     );
 
     void run();
+    void setReservationService(ReservationService* reservationService);
 
 private:
     const SessionUser& patient_;
@@ -50,6 +53,7 @@ private:
     std::ostream& out_;
     DoctorDiscoveryService discoveryService_;
     ReservationCallback onOpenReservation_;
+    ReservationService* reservationService_ = nullptr;
 
     void renderMenu() const;
     void browseSpecialities();
